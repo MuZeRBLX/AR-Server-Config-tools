@@ -657,7 +657,7 @@ size_button.grid(row=1, column=1, pady=0)
 ids_button = tk.Button(
     buttonframe,
     text="Export Mod IDs",
-    command=ExportModsSize,
+    command=ExportModsIDs,
     bg="#303030",
     fg="white"
 )
