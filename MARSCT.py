@@ -1,513 +1,879 @@
+import tkinter as tk
+
+from tkinter import ttk
 import json
-import requests
-from bs4 import BeautifulSoup
-import threading
-import tkinter as tk
-import tkinter.tix as tix
 import re
-from PluginAPI.PluginAPI import PluginApi
-import importlib
-import os
-import traceback
-import sys
+from tkinter import filedialog, messagebox
 
-import tkinter as tk
+root=tk.Tk()
+root.config(bg="#212121")
 
-class ToolTip:
-    def __init__(self, widget, text="", delay_ms=600):
-        self.widget = widget
-        self.text = text
-        self.delay_ms = delay_ms          # hover delay in milliseconds
-        self.tip_window = None
-        self.after_id = None              # to cancel the delayed show
 
-        # Bind events
-        self.widget.bind("<Enter>", self._schedule_show)
-        self.widget.bind("<Leave>", self._cancel_and_hide)
-        self.widget.bind("<ButtonPress>", self._cancel_and_hide)  # hide immediately on click
+buttonframe= tk.Frame(root,bg="#212121")
+buttonframe.grid(column=0,row=4)
 
-    def _schedule_show(self, event=None):
-        """Schedule tooltip to appear after delay"""
-        self._cancel()  # cancel any previous pending show
-        if not self.text:
-            return
-        self.after_id = self.widget.after(self.delay_ms, self._show)
 
-    def _show(self):
-        """Actually display the tooltip"""
-        self.after_id = None
-        if self.tip_window:  # already shown
-            return
+progress = ttk.Progressbar(
+    root,
+    orient="horizontal",
+    mode="indeterminate"
+)
+progress.grid(row=7, column=0, sticky="ew", padx=5, pady=5)
+progress_label = tk.Label(
+    root,
+    text="Ready",
+    bg="#212121",
+    fg="white"
+)
+progress_label.grid(row=8, column=0, sticky="w", padx=5)
 
-        # Position: a bit right and below the widget
-        x = self.widget.winfo_rootx() + 28
-        y = self.widget.winfo_rooty() + self.widget.winfo_height() + 8
+def GetSelectedMods():
+    return [
+        widget.modid
+        for widget in entries.winfo_children()
+        if isinstance(widget, ModEntry)
+        and widget.selected.get()
+    ]
 
-        self.tip_window = tw = tk.Toplevel(self.widget)
-        tw.wm_overrideredirect(True)          # no title bar / borders
-        tw.wm_geometry(f"+{x}+{y}")
-        tw.wm_attributes("-topmost", True)    # stay on top (optional)
+def FilterMods():
+    query = search_var.get().strip()
 
-        label = tk.Label(tw, text=self.text, justify=tk.LEFT,
-                         background="#ffffe0", relief=tk.SOLID, borderwidth=1,
-                         font=("tahoma", "10", "normal"), padx=6, pady=4)
-        label.pack()
-
-    def _cancel_and_hide(self, event=None):
-        """Cancel pending show and hide existing tooltip"""
-        self._cancel()
-        if self.tip_window:
-            self.tip_window.destroy()
-            self.tip_window = None
-
-    def _cancel(self):
-        """Cancel any scheduled tooltip appearance"""
-        if self.after_id:
-            self.widget.after_cancel(self.after_id)
-            self.after_id = None
-            
-
-context = {"HelpMSG": """Hello! Welcome to MARSCT (MuZe's Arma Reforger Server Config Tool)!
-This is a way to help you do mods. It'll give you everything to put
-in the "mods":[] <---- area
---------
-KEYBINDS
---------
-(Ctrl + F1) or (Ctrl + Help) - Gives you this menu.
-(Ctrl + Z) - Undo - Undoes an action
-(Ctrl + Y) - Redo - Redoes an action
-(Ctrl + Shift + D) - Clear - Clears everything
-(Ctrl + A) - Selects everything
-(Ctrl + M, L) - GetMods - Gets a JSON of the mods
-(Ctrl + M, S) - GetModsSize - Gets the total size of the mods
-(Ctrl + M, N) - GetModNames - Gets the names of the mods in a list
-"""}
-
-PluginApi = PluginApi(PluginApi,context=context)
-def load_plugins(api, plugin_dir="plugins"):
-    for filename in os.listdir(plugin_dir):
-        if not filename.endswith(".py"):
-            continue
-        if filename.startswith("_"):
+    for widget in entries.winfo_children():
+        if not isinstance(widget, ModEntry):
             continue
 
-        path = os.path.join(plugin_dir, filename)
-        module_name = f"plugin_{filename[:-3]}"
+        widget.update_highlight(query)
 
-        try:
-            spec = importlib.util.spec_from_file_location(module_name, path)
-            module = importlib.util.module_from_spec(spec)
-            spec.loader.exec_module(module)
+        if widget.matches(query):
+            widget.grid()
+        else:
+            widget.grid_remove()
 
-            if hasattr(module, "setup"):
-                module.setup(api)
-                print(f"[PLUGIN] Loaded {filename}")
-            else:
-                print(f"[PLUGIN] {filename} has no setup()")
+    canvas.configure(scrollregion=canvas.bbox("all"))
 
-        except Exception:
-            print(f"[PLUGIN] Failed to load {filename}")
-            traceback.print_exc()
+search_var = tk.StringVar()
 
-if getattr(sys, 'frozen', False) and hasattr(sys, '_MEIPASS'):
-    # Running as bundled exe (--onefile or --onedir)
-    BASE_DIR = os.path.dirname(sys.executable)
-else:
-    # Running as normal python script (dev)
-    BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+searchbar = tk.Entry(
+    root,
+    textvariable=search_var,
+    bg="#303030",
+    fg="white",
+    insertbackground="white"
+)
+searchbar.grid(row=0, column=0, sticky="ew", padx=5, pady=5)
 
-PLUGIN_DIR = os.path.join(BASE_DIR, "plugins")
+searchbar.insert(0, "")
+searchbar.bind("<KeyRelease>", lambda event: FilterMods())
 
-# Optional: create if missing (user-friendly)
-os.makedirs(PLUGIN_DIR, exist_ok=True)
+# Container for the scrollable list
+container = tk.Frame(root,bg="#212121")
+container.grid(row=1, column=0, sticky="nsew")
 
-load_plugins(PluginApi,plugin_dir=PLUGIN_DIR)
+# Canvas provides scrolling
+canvas = tk.Canvas(container, height=400,bg="#212121")
+canvas.grid(row=1, column=0, sticky="nsew")
+
+# Scrollbar
+scrollbar = tk.Scrollbar(
+    container,
+    orient="vertical",
+    command=canvas.yview,bg="#212121"
+)
+scrollbar.grid(row=1, column=1, sticky="ns")
+
+canvas.configure(yscrollcommand=scrollbar.set)
+
+# Frame that holds the mod entries
+entries = tk.Frame(canvas)
+
+window = canvas.create_window(
+    (0, 0),
+    window=entries,
+    anchor="nw"
+)
+
+def on_mousewheel(event):
+    canvas.yview_scroll(
+        int(-event.delta / 120),
+        "units"
+    )
+
+canvas.bind_all("<MouseWheel>", on_mousewheel)
+
+# Update scrollable area when entries change
+def update_scroll_region(event=None):
+    canvas.configure(scrollregion=canvas.bbox("all"))
+
+entries.bind("<Configure>", update_scroll_region)
+
+# Make inner frame match canvas width
+def resize_entries(event):
+    canvas.itemconfigure(window, width=event.width)
+
+canvas.bind("<Configure>", resize_entries)
+
+# Allow the container and canvas to expand
+container.grid_rowconfigure(0, weight=1)
+container.grid_columnconfigure(0, weight=1)
+
+root.grid_rowconfigure(0, weight=1)
+root.grid_columnconfigure(0, weight=1)
+
+modid=tk.Text(root,height=1,width=50, bg="#212121",fg="White")
+modid.grid(column=0,row=2)
+
+modlist=[]
+loaded_mods = []
 
 
+# ==============================
+# UNDO / REDO SYSTEM
+# ==============================
 
-BUTTONROWS=4
 undo_stack = []
 redo_stack = []
-verdig = "0.1.5"
-global modcount
-modcount=0
 
-class UndoFuncts:
+MAX_HISTORY = 50
 
-    def Write(data):
-        update_redo("Write",textbox.get(1.0,tk.END))
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,data)
-    
-    
-    def ReWrite(data):
-        update_undo("Write",textbox.get(1.0,tk.END))
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,data)
 
-UndoActions = {"Write":UndoFuncts.Write}
-RedoActions = {"Write":UndoFuncts.ReWrite}
 
-def undo(event=None):
-    try:
-        info = undo_stack.pop(-1)
-        UndoActions[info[0]](info[1])
-        
-    except:
-        print("Error Undoing")
-    return "break"
+def SaveHistory():
+    global undo_stack, redo_stack
 
-def redo(event=None):
-    try:
-        info = redo_stack.pop(-1)
-        RedoActions[info[0]](info[1])
-        
-    except:
-        print("Error Redoing")
-    return "break"
+    # Save both root IDs and currently displayed mods
+    undo_stack.append((
+        modlist.copy(),
+        loaded_mods.copy()
+    ))
 
-def update_undo(act,data):
-    undo_stack.append([act,data])
+    if len(undo_stack) > MAX_HISTORY:
+        undo_stack.pop(0)
 
-def update_redo(act,data):
-    redo_stack.append([act,data])
+    redo_stack.clear()
+    UpdateHistoryButtons()
 
-print(f"RUNNING MARSCT\nVERSION {verdig}")
 
-def SizeConvert(sizetext:str):
-    text = sizetext.strip().upper()
-    if text.endswith(" KB"):
-        return round((float(sizetext.removesuffix(" KB"))/1000000),3)
-    elif text.endswith(" MB"):
-        return round((float(sizetext.removesuffix(" MB"))/1000),3)
-    elif text.endswith(" GB"):
-        return round(float(sizetext.removesuffix(" GB")),3)
-    return None
+def RestoreState(state):
+    global loaded_mods
 
-script_dir = os.path.dirname(os.path.abspath(__file__))
-plugin_api_dir = os.path.join(script_dir, "PluginAPI")
+    mod_ids, mods = state
 
-# Add both possible locations
-sys.path.insert(0, script_dir)
-sys.path.insert(0, plugin_api_dir)
+    modlist[:] = mod_ids
+    loaded_mods = mods.copy()
 
-def fetch_mod_info(item, seen_mods):
-    global modcount
-    
-    if not item or item in seen_mods:
-        return None
-    
-    if item == "":
-        return None
-    
-    print(f"[DEBUG] Fetching mod {item} ...")
+    DisplayMods()
+    UpdateHistoryButtons()
 
-    itemnew = {"modId": item}
 
-    try:
-        response = requests.get(f"https://reforger.armaplatform.com/workshop/{item}", timeout=15)
-        response.raise_for_status()
-    except Exception as e:
-        print(f"Request failed for {item}: {e}")
-        return None
+def Undo():
+    if not undo_stack:
+        return
 
-    soup = BeautifulSoup(response.text, "html.parser")
+    redo_stack.append((
+        modlist.copy(),
+        loaded_mods.copy()
+    ))
 
-    version_element = None
-    size_element = None
+    state = undo_stack.pop()
+    RestoreState(state)
 
-    # Dependencies from links
-    hrefs = [a['href'] for a in soup.find_all('a', href=True)]
-    pattern = re.compile(r'/workshop/([A-F0-9]+)-')
-    dependencies = {match.group(1) for href in hrefs if (match := pattern.search(href))}
+    progress_label.config(text="Undo successful")
 
-    # Selector for version & size
-    for row in soup.select('div[class*="flex"][class*="justify-between"][class*="border-b"]'):
-        dt = row.find("dt")
-        dd = row.find("dd")
-        if not dt or not dd:
+
+def DisplayMods():
+    for widget in entries.winfo_children():
+        widget.destroy()
+
+    for row, v in enumerate(loaded_mods):
+        if v is None:
             continue
-        key_text = dt.get_text(strip=True).lower()
-        value_text = dd.get_text(strip=True)
 
-        if "game" in key_text and "version" in key_text:
-            continue  # skip "Game Version" explicitly
-        elif "version" in key_text and "size" not in key_text:
-            version_element = value_text
-        elif "size" in key_text:
-            size_element = value_text
+        ModEntry(
+            entries,
+            v.modId,
+            v.name,
+            v.size,
+            v.ver,
+            RemoveMod,
+            row
+        )
 
-    itemnew["version"] = version_element if version_element else "Version not found"
+    FilterMods()
+    canvas.configure(scrollregion=canvas.bbox("all"))
 
-    name_element = soup.select_one("h1.text-3xl.font-bold.uppercase")
-    itemnew["name"] = name_element.text.strip() if name_element else "Name not found"
 
-    itemnew["size"] = SizeConvert(size_element)
-    itemnew["deps"] = dependencies
+def Refreshlist():
+    global loaded_mods
 
-    modcount += 1
-    updatemodcount()
+    loaded_mods = getmodlist(modlist)
+    DisplayMods()
 
-    return itemnew
 
-def GetModStuff(Deps, seen):
-    modlist = []
-    seen_mods = seen.copy()  # avoid mutating caller's set during recursion
-    
-    for b in Deps:
-        mod_info = fetch_mod_info(b, seen_mods)
-        if mod_info is None:
+def Redo():
+    if not redo_stack:
+        return
+
+    undo_stack.append((
+        modlist.copy(),
+        loaded_mods.copy()
+    ))
+
+    state = redo_stack.pop()
+    RestoreState(state)
+
+    progress_label.config(text="Redo successful")
+
+
+
+def UpdateHistoryButtons():
+    if undo_button.winfo_exists():
+        undo_button.config(
+            state="normal" if undo_stack else "disabled"
+        )
+
+    if redo_button.winfo_exists():
+        redo_button.config(
+            state="normal" if redo_stack else "disabled"
+        )
+
+
+
+def RemoveSelected():
+    selected = GetSelectedMods()
+
+    if not selected:
+        return
+
+    SaveHistory()
+
+    for mod_id in selected:
+        if mod_id in modlist:
+            modlist.remove(mod_id)
+
+    global loaded_mods
+    loaded_mods = [
+        mod for mod in loaded_mods
+        if mod.modId not in selected
+    ]
+
+    for widget in entries.winfo_children():
+        if isinstance(widget, ModEntry):
+            if widget.modid in selected:
+                widget.destroy()
+
+    canvas.configure(scrollregion=canvas.bbox("all"))
+
+
+def Refreshlist():
+    global loaded_mods
+
+    for widget in entries.winfo_children():
+        widget.destroy()
+
+    newlist = getmodlist(modlist)
+    loaded_mods = newlist
+
+    for row, v in enumerate(newlist):
+        if v is None:
             continue
-        
-        # Deduplicate: skip if already seen (and add now)
-        if mod_info["modId"] in [m["modId"] for m in modlist]:
-            continue
-        
-        fixedmod_info = {k: v for k, v in mod_info.items() if k != "deps"}
-        modlist.append(fixedmod_info)
-        
-        # Add to seen **after** adding to list
-        seen_mods.add(mod_info["modId"])
-        
-        # Recurse on dependencies
-        deps_modlist, seen_mods = GetModStuff(mod_info["deps"], seen_mods)
-        for v in deps_modlist:
-            # Also deduplicate deps
-            if v["modId"] not in [m["modId"] for m in modlist]:
-                modlist.append(v)
-    
-    return modlist, seen_mods
 
-def GetModList(event=None):
-    if PluginApi.is_event("getmodsjson"):
-        PluginApi.trigger_event("getmodsjson")
-        return
-    update_undo("Write",textbox.get(1.0,tk.END))
-    get = textbox.get(1.0,tk.END).strip()
-    try:
-        modlist = json.loads(get)
-        seen = set()
-        modlistbef = []
-        for v in modlist:
-            modlistbef.append(v["modId"])
+        ModEntry(
+            entries,
+            v.modId,
+            v.name,
+            v.size,
+            v.ver,
+            lambda mod=v: RemoveMod(mod),
+            row
+        )
 
-        modlist,seen = GetModStuff(modlistbef,seen)
+    FilterMods()
+    canvas.configure(scrollregion=canvas.bbox("all"))
 
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,json.dumps(modlist,indent=4))
-    except json.JSONDecodeError:
-        seen = set()
-        modlist = []
-        modlistbef = get.split(",")
+def ImportModList():
+    import_window = tk.Toplevel(root)
+    import_window.title("Import Mod List")
+    import_window.geometry("700x500")
+    import_window.config(bg="#212121")
 
-        modlist,seen = GetModStuff(modlistbef,seen)
+    tk.Label(
+        import_window,
+        text="Paste your mod list below:",
+        bg="#212121",
+        fg="white"
+    ).pack(anchor="w", padx=10, pady=5)
 
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,json.dumps(modlist,indent=4))
-
-def GetModsSize(event=None):
-    if PluginApi.is_event("getmodssize"):
-        PluginApi.trigger_event("getmodssize")
-        return
-    update_undo("Write",textbox.get(1.0,tk.END))
-    get = textbox.get(1.0,tk.END).strip()
-    try:
-        modlist = json.loads(get)
-        sum = 0
-        for v in modlist:
-            sum+=float(v["size"])
-
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,f"{sum} GB")
-
-        return
-    except json.JSONDecodeError:
-        seen = set()
-        modlist = []
-        modlistbef = get.split(",")
-
-        modlist,seen = GetModStuff(modlistbef,seen)
-
-        sum = 0
-        for v in modlist:
-            sum+=float(v["size"])
-
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,f"{sum} GB")
-
-def GetModNames(event=None):
-    if PluginApi.is_event("getmodsnames"):
-        PluginApi.trigger_event("getmodsnames")
-        return
-    update_undo("Write",textbox.get(1.0,tk.END))
-    get = textbox.get(1.0,tk.END).strip()
-    try:
-        modlist = json.loads(get)
-        sum = ""
-        for v in modlist:
-            sum+=f"{v['name']}\n"
-
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,f"{sum}")
-
-        return
-    except json.JSONDecodeError:
-        seen = set()
-        modlist = []
-        modlistbef = get.split(",")
-
-        modlist,seen = GetModStuff(modlistbef,seen)
-
-        sum = ""
-        for v in modlist:
-            sum+=f"{v['name']}\n"
-
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,f"{sum}")
-
-def GetModIds(event=None):
-    if PluginApi.is_event("getmodsjson"):
-        PluginApi.trigger_event("getmodsids")
-        return
-    update_undo("Write",textbox.get(1.0,tk.END))
-    get = textbox.get(1.0,tk.END).strip()
-    try:
-        modlist = json.loads(get)
-        sum = ""
-        for v in modlist:
-            sum+=f"{v['modId']},"
-
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,f"{sum}")
-
-        return
-    except json.JSONDecodeError:
-        seen = set()
-        modlist = []
-        modlistbef = get.split(",")
-
-        modlist,seen = GetModStuff(modlistbef,seen)
-
-        sum = ""
-        for v in modlist:
-            sum+=f"{v['modId']},"
-
-        textbox.delete(1.0,tk.END)
-        textbox.insert(1.0,f"{sum}")
-
-
-def selall(event=None):
-    textbox.tag_add("sel","1.0","end")
-    textbox.mark_set(tk.INSERT,"end")
-    textbox.see(tk.INSERT)
-    return "break"
-
-def updatemodcount():
-    MDCount.config(text=f"Mods Loaded:{modcount}")
-
-def clear(event=None):
-    update_undo("Write",textbox.get(1.0,tk.END))
-    textbox.delete(1.0,tk.END)
-    return "break"
-
-def settb(text):
-    clear()
-    textbox.insert(1.0,text)
-
-PluginApi.register_event("clear",clear)
-PluginApi.register_event("settextbox",settb)
-
-def help(event=None):
-    tl = tk.Toplevel(gui)
-    tl.title("Help window")
-    tl.configure(bg="#121212")          # or tl['bg'] = "#121212"
-
-    label = tk.Label(
-        tl,
-        bg="#121212",                   # bg is preferred over background=
-        fg="white",                     # standard lowercase
-        text=context["HelpMSG"],
-        justify="left",
-        wraplength=680,                 # wrap long lines
-        padx=16,
-        pady=16,
-        font=("Consolas", 10)           # or "TkDefaultFont", "Arial", etc.
+    text_box = tk.Text(
+        import_window,
+        bg="#303030",
+        fg="white",
+        insertbackground="white",
+        wrap="none"
     )
-    label.pack(expand=True, fill="both")
+    text_box.pack(fill="both", expand=True, padx=10, pady=5)
 
-    # Optional — nicer window behavior
-    tl.geometry("720x480")
-    tl.transient(gui)                   # child of main window
+    def import_pasted_mods():
+        raw = text_box.get("1.0", "end-1c").strip()
 
-    return "break"
+        if not raw:
+            messagebox.showwarning(
+                "Import Mod List",
+                "Paste a mod list first."
+            )
+            return
 
-gui = tk.Tk()
-gui.config(background="#121212")
-Title = tk.Label(gui, text="MuZe's AR Server Config tools", background="#121212", foreground="White", font=("Arial", 40, "bold"), pady=20)
-textbox = tk.Text(gui, background="#121212", foreground="White", font=("Arial", 12, "bold"), width=100, insertbackground="White",highlightthickness=2)
-Frame = tk.Frame(gui, background="#121212",highlightbackground="White",highlightthickness=2,padx=100)
-Version = tk.Label(Frame, text=f"--- Version {verdig} ---", background="#121212", foreground="White", pady=4, font=("Arial", 12, "bold"))
-MDCount = tk.Label(Frame, text=f"Mods Loaded:0", background="#121212", foreground="White", pady=4, font=("Arial", 12, "bold"))
-Frame2 = tk.Frame(Frame, background="#121212",highlightbackground="White",highlightthickness=0,pady=5)
+        try:
+            # Accept a list with or without surrounding brackets.
+            raw = raw.strip()
 
-Buttons = {}
+            if not raw.startswith("["):
+                raw = "[" + raw
 
-Buttons["Actions"] = {}
-Buttons["Actions"]["getmodsjson"] = tk.Button(Frame2, text="GetMods", command=GetModList, background="#121212", foreground="White")
-Buttons["Actions"]["getmodssize"] = tk.Button(Frame2, text="GetModsSize", command=GetModsSize, background="#121212", foreground="White")
-Buttons["Actions"]["getmodsnames"] = tk.Button(Frame2, text="GetModNames", command=GetModNames, background="#121212", foreground="White")
-Buttons["Actions"]["getmodsids"] = tk.Button(Frame2, text="GetModIds", command=GetModIds, background="#121212", foreground="White")
+            if not raw.endswith("]"):
+                raw = raw + "]"
 
-Buttons["Utils"] = {}
-Buttons["Utils"]["clear"] = tk.Button(Frame2, text="Clear", command=clear, background="#3F0A0A", foreground="White")
-Buttons["Utils"]["undo"] = tk.Button(Frame2, text="Undo", command=undo, background="#121212", foreground="White")
-Buttons["Utils"]["redo"] = tk.Button(Frame2, text="Redo", command=redo, background="#121212", foreground="White")
-for button in PluginApi.buttons:
-    cat = button["category"]
-    text = button["text"]
-    Call = button["callable"]
-    color = button["color"]
-    name = button["name"]
-    if not Buttons[cat]:
-        Buttons[cat] = {}
-    Buttons[cat][name] = tk.Button(Frame2, text=text, command=Call, background=color, foreground="White")
+            # Fix missing commas between adjacent objects
+            raw = re.sub(r'}\s*{', '},\n{', raw)
+
+            # Remove trailing commas
+            raw = re.sub(r',\s*]', ']', raw)
+
+            data = json.loads(raw)
+
+            if not isinstance(data, list):
+                raise ValueError("Expected a list of mod objects.")
+
+            imported_ids = []
+
+            for mod in data:
+                if not isinstance(mod, dict):
+                    continue
+
+                mod_id = mod.get("modId") or mod.get("modID")
+
+                if isinstance(mod_id, str):
+                    mod_id = mod_id.strip()
+
+                    if mod_id and mod_id not in imported_ids:
+                        imported_ids.append(mod_id)
+
+            if not imported_ids:
+                messagebox.showwarning(
+                    "Import Mod List",
+                    "No valid mod IDs were found."
+                )
+                return
+
+        except (json.JSONDecodeError, ValueError) as e:
+            messagebox.showerror(
+                "Import Error",
+                f"Could not parse the pasted list:\n{e}"
+            )
+            return
+
+        # Save previous state before importing
+        if imported_ids != modlist:
+            SaveHistory()
+
+        # Replace the manually entered mod IDs
+        modlist[:] = imported_ids
+        import_window.destroy()
+
+        progress_label.config(text="Importing mods...")
+        progress.start(10)
+        getmodidbutt.config(state="disabled")
+        import_button.config(state="disabled")
+
+        try:
+            Refreshlist()
+        finally:
+            progress.stop()
+            progress_label.config(text="Ready")
+            getmodidbutt.config(state="normal")
+            import_button.config(state="normal")
+
+    tk.Button(
+        import_window,
+        text="Import and Recompile",
+        command=import_pasted_mods,
+        bg="#303030",
+        fg="white"
+    ).pack(pady=8)
+
+import json
+
+def ExportMods():
+    output = []
+
+    for mod in loaded_mods:
+        output.append({
+            "modId": str(mod.modId),
+            "name": mod.name,
+            "version": mod.ver,
+            "size": mod.size
+        })
+
+    result = "[\n" + ",\n".join(
+    "    " + json.dumps(mod)
+    for mod in output
+) + "\n]"
+
+    # Open a window containing the generated list
+    export_window = tk.Toplevel(root)
+    export_window.title("Export Mod List")
+    export_window.geometry("700x500")
+    export_window.config(bg="#212121")
+
+    text_box = tk.Text(
+        export_window,
+        bg="#303030",
+        fg="white",
+        insertbackground="white",
+        wrap="none"
+    )
+    text_box.pack(fill="both", expand=True, padx=5, pady=5)
+    text_box.insert("1.0", result)
+
+    tk.Button(
+        export_window,
+        text="Copy to Clipboard",
+        command=lambda: (
+            root.clipboard_clear(),
+            root.clipboard_append(text_box.get("1.0", "end-1c"))
+        ),
+        bg="#303030",
+        fg="white"
+    ).pack(pady=5)
+
+def ExportModsName():
+    output = []
+
+    for mod in loaded_mods:
+        output.append(
+            f"{mod.name} {mod.ver}"
+        )
+    output.sort()
+
+    result = "\n".join(output)
+
+    # Open a window containing the generated list
+    export_window = tk.Toplevel(root)
+    export_window.title("Export Mod List")
+    export_window.geometry("700x500")
+    export_window.config(bg="#212121")
+
+    text_box = tk.Text(
+        export_window,
+        bg="#303030",
+        fg="white",
+        insertbackground="white",
+        wrap="none"
+    )
+    text_box.pack(fill="both", expand=True, padx=5, pady=5)
+    text_box.insert("1.0", result)
+
+    tk.Button(
+        export_window,
+        text="Copy to Clipboard",
+        command=lambda: (
+            root.clipboard_clear(),
+            root.clipboard_append(text_box.get("1.0", "end-1c"))
+        ),
+        bg="#303030",
+        fg="white"
+    ).pack(pady=5)
+
+def ExportModsIDs():
+    output=[]
+
+    for mod in loaded_mods:
+        output.append(mod.modId)
+
+    result = ",".join(output)
+
+    # Open a window containing the generated list
+    export_window = tk.Toplevel(root)
+    export_window.title("Export Mod List")
+    export_window.geometry("700x500")
+    export_window.config(bg="#212121")
+
+    text_box = tk.Text(
+        export_window,
+        bg="#303030",
+        fg="white",
+        insertbackground="white",
+        wrap="none"
+    )
+    text_box.pack(fill="both", expand=True, padx=5, pady=5)
+    text_box.insert("1.0", result)
+
+    tk.Button(
+        export_window,
+        text="Copy to Clipboard",
+        command=lambda: (
+            root.clipboard_clear(),
+            root.clipboard_append(text_box.get("1.0", "end-1c"))
+        ),
+        bg="#303030",
+        fg="white"
+    ).pack(pady=5)
+
+def ExportModsSize():
+    total=0
+
+    for mod in loaded_mods:
+        total+=mod.size
+
+    result = f"{total} GB"
+
+    # Open a window containing the generated list
+    export_window = tk.Toplevel(root)
+    export_window.title("Export Mod List")
+    export_window.geometry("700x500")
+    export_window.config(bg="#212121")
+
+    text_box = tk.Text(
+        export_window,
+        bg="#303030",
+        fg="white",
+        insertbackground="white",
+        wrap="none"
+    )
+    text_box.pack(fill="both", expand=True, padx=5, pady=5)
+    text_box.insert("1.0", result)
+
+    tk.Button(
+        export_window,
+        text="Copy to Clipboard",
+        command=lambda: (
+            root.clipboard_clear(),
+            root.clipboard_append(text_box.get("1.0", "end-1c"))
+        ),
+        bg="#303030",
+        fg="white"
+    ).pack(pady=5)
+
+tk.Button(
+    buttonframe,
+    text="Export Mod List",
+    command=ExportMods,
+    bg="#212121",
+    fg="white"
+).grid(row=0, column=1, pady=5)
+
+tk.Button(
+    buttonframe,
+    text="Export Mod Names",
+    command=ExportModsName,
+    bg="#212121",
+    fg="white"
+).grid(row=0, column=2, pady=5)
+
+def RemoveMod(entry):
+    if entry is None:
+        return
+
+    mod_id = entry.modid
+
+    SaveHistory()
+
+    # Remove from manually added IDs
+    if mod_id in modlist:
+        modlist.remove(mod_id)
+
+    global loaded_mods
+
+    # Remove from displayed mods
+    loaded_mods = [
+        mod for mod in loaded_mods
+        if mod.modId != mod_id
+    ]
+
+    # Destroy the entry
+    entry.destroy()
+
+    FilterMods()
+    UpdateHistoryButtons()
+
+import re
+
+def addtolist():
+    new_id = modid.get("1.0", "end-1c").strip()
+
+    if not new_id:
+        return
+
+    new_ids = [
+        value.strip()
+        for value in new_id.split(",")
+        if value.strip()
+    ]
+
+    # Remove duplicates
+    new_ids = list(dict.fromkeys(new_ids))
+
+    # Only add IDs that aren't already present
+    new_ids = [
+        value for value in new_ids
+        if value not in modlist
+    ]
+
+    if not new_ids:
+        return
+
+    SaveHistory()
+
+    modlist.extend(new_ids)
+    modid.delete("1.0", tk.END)
+
+    progress_label.config(text="Loading mods...")
+    progress.start(10)
+    getmodidbutt.config(state="disabled")
+
+    try:
+        Refreshlist()
+    finally:
+        progress.stop()
+        progress_label.config(text="Ready")
+        getmodidbutt.config(state="normal")
 
 
-Nutton = tk.Button(Frame, text="Help me", command=help, background="#121212", foreground="White")
-
-textbox.bind("<Control-Z>",undo)
-textbox.bind("<Control-z>",undo)
-textbox.bind("<Control-Y>",redo)
-textbox.bind("<Control-y>",redo)
-textbox.bind("<Control-A>",selall)
-textbox.bind("<Control-a>",selall)
-textbox.bind("<Control-D>",clear)
-textbox.bind("<Control-m><l>",GetModList)
-textbox.bind("<Control-m><s>",GetModsSize)
-textbox.bind("<Control-m><n>",GetModNames)
-textbox.bind("<Control-h><e><l><p>",help)
-textbox.bind("<F1>",help)
-BUTTONROWS = max([len(x) for x in Buttons])
-Frame2.rowconfigure(BUTTONROWS)
-Frame2.columnconfigure(len(Buttons))
-
-Frame.rowconfigure(4)
-Frame.columnconfigure(1)
-
-Title.pack()
-textbox.pack()
-Frame.pack()
-
-for i,v in enumerate(Buttons.values()):
-    for u,(d,b) in enumerate(v.items()):
-        ToolTip(b,d)
-        b.grid(column=i,row=u)
-
-Frame2.grid(column=0,row=0)
-Nutton.grid(column=0,row=1)
-Version.grid(column=0,row=2)
-MDCount.grid(column=0,row=3)
+import_button = tk.Button(
+    buttonframe,
+    text="Import Mod List",
+    command=ImportModList,
+    bg="#303030",
+    fg="white"
+)
+import_button.grid(row=1, column=2, pady=0)
+size_button = tk.Button(
+    buttonframe,
+    text="Export Mod Size",
+    command=ExportModsSize,
+    bg="#303030",
+    fg="white"
+)
+size_button.grid(row=1, column=1, pady=0)
+ids_button = tk.Button(
+    buttonframe,
+    text="Export Mod IDs",
+    command=ExportModsSize,
+    bg="#303030",
+    fg="white"
+)
+ids_button.grid(row=1, column=0, pady=0)
+    
+getmodidbutt=tk.Button(buttonframe,text="GetMod",command=addtolist, bg="#212121",fg="White")
+getmodidbutt.grid(column=0,row=0)
 
 
-gui.title("MARSCT")
-gui.mainloop()
+undo_button = tk.Button(
+    buttonframe,
+    text="Undo",
+    command=Undo,
+    bg="#303030",
+    fg="white",
+    state="disabled"
+)
+undo_button.grid(row=2, column=0, padx=5, pady=5)
+
+redo_button = tk.Button(
+    buttonframe,
+    text="Redo",
+    command=Redo,
+    bg="#303030",
+    fg="white",
+    state="disabled"
+)
+redo_button.grid(row=2, column=1, padx=5, pady=5)
+
+
+
+class ModEntry(tk.Frame):
+    def __init__(
+        self, parent, modid, name, size, version,
+        remove_callback, row
+    ):
+        super().__init__(parent, bg="black")
+
+        self.modid = modid
+        self.name = name
+        self.row = row
+        self.selected = tk.BooleanVar(value=False)
+
+        self.grid(
+            row=row, column=0, sticky="ew",
+            padx=5, pady=2
+        )
+
+        self.grid_columnconfigure(1, weight=1)
+
+        tk.Checkbutton(
+            self,
+            variable=self.selected,
+            bg="black",
+            activebackground="black",
+            selectcolor="#303030"
+        ).grid(row=0, column=0, padx=5)
+
+        self.name_label = tk.Label(
+            self,
+            text=f"{name} ({modid})",
+            anchor="w",
+            bg="black",
+            fg="white",
+            width=35
+        )
+        self.name_label.grid(row=0, column=1, sticky="ew", padx=5)
+
+        tk.Label(
+            self, text=f"{size} GB",
+            bg="black", fg="white", width=12
+        ).grid(row=0, column=2, padx=5)
+
+        tk.Label(
+            self, text=version,
+            bg="black", fg="white", width=15
+        ).grid(row=0, column=3, padx=5)
+
+        tk.Button(
+            self,
+            text="Remove",
+            command=lambda: remove_callback(self),
+            bg="#303030",
+            fg="white"
+        ).grid(row=0, column=4, padx=5)
+
+    def matches(self, query):
+        return query.lower() in self.name.lower()
+
+    def update_highlight(self, query):
+        if query and query.lower() in self.name.lower():
+            self.name_label.config(bg="#665500")
+        else:
+            self.name_label.config(bg="black")
+
+class Mod():
+    def __init__(self):
+        self.modId=0
+        self.name=""
+        self.deps=[]
+        self.size=0
+        self.ver="Version Not Found | MARSCT"
+
+def getmodlist(ids):
+    unique_data = []
+    seen = set()
+
+    def fetch_mods(mod_ids):
+        for mod_id in mod_ids:
+            if mod_id in seen:
+                continue
+
+            seen.add(mod_id)
+
+            mod = Getmod(mod_id)
+
+            if mod is None:
+                continue
+
+            unique_data.append(mod)
+
+            # Recursively load dependencies
+            fetch_mods(mod.deps)
+
+    fetch_mods(ids)
+    return unique_data
+
+def Getmod(item):
+
+        def SizeConvert(sizetext: str):
+            if not sizetext:
+                return 0.0
+
+            text = sizetext.strip().upper()
+
+            try:
+                if text.endswith(" KB"):
+                    return round(float(text.removesuffix(" KB")) / 1_000_000, 3)
+                elif text.endswith(" MB"):
+                    return round(float(text.removesuffix(" MB")) / 1_000, 3)
+                elif text.endswith(" GB"):
+                    return round(float(text.removesuffix(" GB")), 3)
+            except ValueError:
+                return 0.0
+
+            return 0.0
+        import requests
+        from bs4 import BeautifulSoup
+        import re
+        
+        itemnew = Mod()
+        itemnew.modId=item
+        
+        try:
+            response = requests.get(f"https://reforger.armaplatform.com/workshop/{item}", timeout=15)
+            response.raise_for_status()
+        except Exception as e:
+            print(f"Request failed for {item}: {e}")
+            return None
+        
+        soup = BeautifulSoup(response.text, "html.parser")
+        
+        version_element = None
+        size_element = None
+        
+        # First attempt – exact selector for Version
+        for div in soup.select(".flex.items-center.justify-between.border-b"):
+            dt = div.find("dt")
+            if dt and dt.text.strip() == "Version":
+                version_element = div.find("dd")
+                break
+        
+        # Dependencies from links
+        # Find dependency links
+        hrefs = [
+            a["href"]
+            for a in soup.select("a.bg-black\\/75[href]")
+        ]
+
+        pattern = re.compile(r"/workshop/([A-Fa-f0-9]+)-")
+
+        dependencies = {
+            match.group(1)
+            for href in hrefs
+            if (match := pattern.search(href))
+        }
+        
+        # Looser selector for version & size
+        for row in soup.select('div[class*="flex"][class*="justify-between"][class*="border-b"]'):
+            dt = row.find("dt")
+            dd = row.find("dd")
+            if not dt or not dd:
+                continue
+            key_text = dt.get_text(strip=True).lower()
+            value_text = dd.get_text(strip=True)
+            
+            if key_text == "version":
+                version_element = value_text
+            elif "size" in key_text:
+                size_element = value_text
+        
+        itemnew.ver = (
+        version_element.get_text(strip=True)
+        if hasattr(version_element, "get_text")
+        else version_element or "Version not found"
+        )
+        
+        name_element = soup.select_one("h1.text-3xl.font-bold.uppercase")
+        itemnew.name = name_element.text.strip() if name_element else "Name not found"
+
+        if "5AE50EC5B8D6F4AE" in dependencies:
+                print(name_element,"   ",dependencies)
+        
+        itemnew.size = SizeConvert(size_element)
+        itemnew.deps = dependencies
+        
+        return itemnew
+
+root.mainloop()
